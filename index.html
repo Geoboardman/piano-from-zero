@@ -44,7 +44,7 @@ canvas{display:block;width:100%;touch-action:none;-webkit-user-select:none;user-
 </style>
 <main id="home">
  <header class="wrap"><h1>Piano from zero</h1>
-  <div class="row"><span id="who" class="row"></span><button id="conn0"></button></div></header>
+  <div class="row"><span id="who" class="row"></span><button id="conn0"></button><button id="inst" class="go" hidden>Install app</button></div></header>
  <canvas id="hero" aria-label="Playable piano keyboard"></canvas>
  <div id="cont"><div class="wrap"><div><h2 id="ct"></h2><p id="cs"></p></div><button id="cgo">Start</button></div></div>
  <div class="wrap"><div id="path"></div>
@@ -301,10 +301,19 @@ function drawStaff(o){const el=$('staff');if(!o||!o.force&&(!S.staff||innerHeigh
 
 /* ---------- coach and stages ---------- */
 let P=null;/* player */
+/* keep the phone awake in a lesson: hands are on the piano, not the screen */
+let lock=null;async function awake(){try{if(!lock||lock.released)lock=await navigator.wakeLock.request('screen')}catch{}}
+addEventListener('visibilitychange',()=>{if(P&&!document.hidden)awake()});
+/* the phone's back button leaves the lesson, not the app */
+addEventListener('popstate',()=>{document.querySelectorAll('dialog[open]').forEach(d=>d.close());shutLesson()});
+if(history.state?.lesson)history.replaceState(null,'');
+let ask4=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask4=e;$('inst').hidden=false});addEventListener('appinstalled',()=>{$('inst').hidden=true});
+$('inst').onclick=async()=>{$('inst').hidden=true;await ask4?.prompt()};
 function coach(t,bad,...acts){$('msg').textContent=t;$('coach').className=bad?'bad':'';$('acts').replaceChildren(...acts);say(t)}
 const flash=(m,s)=>{down.set(m,s)};
-function openLesson(L,stages){P={L,st:stages||L.st,i:-1,log:[],got:0,tot:0};$('home').hidden=true;$('play').hidden=false;$('ttl').textContent=L.n;next()}
-function closeLesson(){P=null;said='';window.speechSynthesis?.cancel();$('play').hidden=true;$('home').hidden=false;home()}
+function openLesson(L,stages){awake();if(!history.state?.lesson)history.pushState({lesson:1},'');P={L,st:stages||L.st,i:-1,log:[],got:0,tot:0};$('home').hidden=true;$('play').hidden=false;$('ttl').textContent=L.n;next()}
+function closeLesson(){if(history.state?.lesson){history.back();return}shutLesson()}
+function shutLesson(){if(!P)return;clearTimeout(P.wait);if($('dr').open)$('dr').close();lock?.release().catch(()=>{});lock=null;P=null;said='';window.speechSynthesis?.cancel();$('play').hidden=true;$('home').hidden=false;home()}
 function next(){if(P.resume)return P.resume();P.i++;if(P.i>=P.st.length)return finish();start(P.st[P.i])}
 function prog(f){$('bar').firstChild.style.width=100*(P.i+f)/P.st.length+'%'}
 function start(st){const k=st.k;P.cur=st;P.v={lo:55,hi:72,hl:[],maps:{}};P.idle=performance.now();P.miss=0;P.demo=null;P.run=null;P.log=[];prog(0);$('art').hidden=true;
