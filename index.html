@@ -361,15 +361,27 @@ function noteOn(m,src){if(src!='touch')m+=S.shift;if(m<21||m>108)return;$('heard
  let hit=exp.find(e=>e.m==m);
  if(!hit&&src=='mic'){const o=exp.find(e=>e.m%12==m%12);if(o&&micOct==o.m){hit=o;m=o.m}micOct=o?o.m:null}/* mics can mishear the octave once */
  if(k=='play'&&P.run.beat)return beatNote(m,now);
- if(hit){flash(m,'ok');lastOk=[now,m];good(m);
+ /* a brush right after a note must not play the next one by accident */
+ if(hit&&k=='play'&&P.run.i!=lastOk[2]&&now-lastOk[0]<70&&m!=lastOk[1]&&Math.abs(dia(m)-dia(lastOk[1]))<=1)return;
+ if(hit){flash(m,'ok');lastOk=[now,m,k=='play'?P.run.i:-1];good(m);
   if(k=='place'){P.pi++;P.pi<P.order.length?placeAsk():(P.v.hl=[],coach('Perfect. That is your home position.'),P.wait=setTimeout(()=>P&&next(),900))}
   else if(k=='quiz'){P.tot++;if(!P.miss)P.got++;P.q++;coach(`Yes, ${nm(m)}.`);P.v.hl=[];P.v.arrow=null;P.qdone=1;const c=P.cur;P.qm=-99;P.wait=setTimeout(()=>{if(P&&P.cur==c)P.q<c.n?quizAsk():(P.v.hide=false,next())},650)}
   else{const r=P.run;hit.hit=1;P.tot++;if(!P.miss){r.firstTry++;P.got++}if(!need().length){r.i++;P.hint=false;r.i<r.b.steps.length?ask():songDone()}if(P?.run)refresh()}
   return}
  if(k=='quiz'&&P.qm<0)return;
  if(k=='play'&&P.run.b.steps[P.run.i].notes.some(n=>n.hit&&n.m==m)){flash(m,'ok');return}
- if(now-lastOk[0]<90&&Math.abs(dia(m)-dia(lastOk[1]))<=1){flash(m,'bad');coach(`Two keys went down together. Curve that finger so only the tip touches, and aim for the middle of the key.`,true);return}
- flash(m,'bad');const step=k=='play'?P.run.i:k=='place'?P.pi:P.q,d=diagnose(exp,m,P.log,step);P.log.push({off:d.off,step});missed(d,m);
+ if(slip(m,now,src))return;
+ /* right next door: give the right key a moment to arrive before calling it a mistake */
+ if(exp.some(e=>Math.abs(dia(e.m)-dia(m))<=1)){const ok0=lastOk[0],run=P.run;setTimeout(()=>{if(P&&P.cur==st&&P.run==run&&!P.demo&&lastOk[0]==ok0)judge(m)},90);return}
+ judge(m)}
+/* true when the press is noise, not a mistake */
+function slip(m,now,src){const age=now-lastOk[0],same=m==lastOk[1];
+ if(same&&age<400||src=='mic'&&m%12==lastOk[1]%12&&age<1500)return true;
+ if(!same&&age<130&&Math.abs(dia(m)-dia(lastOk[1]))<=1){P.slips=(P.slips||0)+1;if(P.slips%4==0)coach('Your finger keeps brushing the key next door. Curve it so only the tip touches.');return true}
+ return false}
+function judge(m){const k=P.cur.k,exp=expected();if(!exp.length)return;
+ if(m==lastOk[1]&&k=='play'&&!exp.some(e=>e.m==m)){P.idle=performance.now();coach(`You've already played that ${nm(m)}. Next: ${exp.map(e=>nm(e.m)).join(' + ')}.`);return}
+ if(!down.has(m))setTimeout(()=>down.delete(m),300);flash(m,'bad');const step=k=='play'?P.run.i:k=='place'?P.pi:P.q,d=diagnose(exp,m,P.log,step);P.log.push({off:d.off,step});missed(d,m);
  if(k=='play'){const b=Math.floor(P.run.b.steps[P.run.i].t/P.run.b.ts);P.run.bad[b]=(P.run.bad[b]||0)+1}
  const A=[];if(k=='play'&&(P.miss>=2||d.kind=='shift'||d.kind=='octave'))A.push(button('Reset my hand',resetHand,true));if(P.miss>=4)A.push(button('Skip this',skip));
  if(k=='quiz')P.v.hl=[quizNote()];
@@ -383,8 +395,8 @@ function resetHand(){const r=P.run;if(!r)return;if(r.beat||P.demo){begin();retur
 /* playing in time */
 function beatNote(m,now){const r=P.run,win=Math.max(.16,Math.min(.3,.42*r.spb))/r.spb,pos=now/1000/r.spb-r.t0/r.spb;
  const c=r.b.steps.flatMap(s=>s.notes).filter(n=>!n.hit&&!n.gone&&Math.abs(n.t-pos)<=win),q=c.find(n=>n.m==m);
- if(q){q.hit=1;const off=(pos-q.t)*r.spb;r.off.push(off);r.firstTry++;P.got++;P.tot++;flash(m,'ok');P.v.arrow=null;coach(Math.abs(off)<.09?'Right on the beat':off<0?'A little early. Wait for the bar to touch the red strip.':'A little late. Get your finger ready sooner.');return}
- flash(m,'bad');if(pos<-.5)return;const all=r.b.steps.flatMap(s=>s.notes).filter(n=>!n.hit&&!n.gone),same=all.find(n=>n.m==m&&Math.abs(n.t-pos)<1);
+ if(q){q.hit=1;const off=(pos-q.t)*r.spb;r.off.push(off);lastOk=[now,m];r.firstTry++;P.got++;P.tot++;flash(m,'ok');P.v.arrow=null;coach(Math.abs(off)<.09?'Right on the beat':off<0?'A little early. Wait for the bar to touch the red strip.':'A little late. Get your finger ready sooner.');return}
+ if(slip(m,now))return;flash(m,'bad');if(pos<-.5)return;const all=r.b.steps.flatMap(s=>s.notes).filter(n=>!n.hit&&!n.gone),same=all.find(n=>n.m==m&&Math.abs(n.t-pos)<1);
  if(same){coach(same.t>pos?'Right key, too soon. Wait for the click.':'Right key, but late.',true);return}
  if(c.length){const d=diagnose(c,m,P.log,Math.round(pos));P.log.push({off:d.off,step:Math.round(pos)});missed(d,m);coach(d.msg,true)}}
 function beatTick(now){const r=P.run;r.pos=now/1000/r.spb-r.t0/r.spb;const b=Math.floor(r.pos+.02);if(b!=r.lastBeat&&b>=r.t00&&r.pos<r.b.len){r.lastBeat=b;click(((b%r.b.ts)+r.b.ts)%r.b.ts==0)}
@@ -425,24 +437,27 @@ function frame(){requestAnimationFrame(frame);const now=performance.now();
  P.v.pos=r?r.pos:0;if(!r)P.v.notes=null;drawPiano($('cv'),P.v)}
 
 /* ---------- MIDI ---------- */
-let access;function hook(){let names=[];access.inputs.forEach(i=>{if(i.state!='disconnected'){names.push(i.name||'Keyboard');i.onmidimessage=e=>{const[s,n,v]=e.data,c=s&0xf0;if(c==0x90&&v>0){if(input!='midi'){stopMic();input='midi';chips()}noteOn(n,'midi')}else if(c==0x80||c==0x90)noteOff(n,'midi')}}});
- names=names.filter(n=>!/midi through|through port/i.test(n));midiName=names[0]||'';if(midiName){if(input!='mic')input='midi'}else if(input=='midi')input='touch';
+let access,onAt={},offAt={};
+/* One real press = one note. Drops copies (keyboards that send every note twice) and contact bounce as a key is let go */
+function midiOn(n){const t=performance.now();if(t-(onAt[n]??-1e4)<90||t-(offAt[n]??-1e4)<35)return;onAt[n]=t;noteOn(n,'midi')}
+function hook(){let names=[];access.inputs.forEach(i=>{if(i.state!='disconnected'&&!/midi through|through port/i.test(i.name||'')){names.push(i.name||'Keyboard');i.onmidimessage=e=>{const[s,n,v]=e.data,c=s&0xf0;if(c==0x90&&v>0){if(input!='midi'){stopMic();input='midi';chips()}midiOn(n)}else if(c==0x80||c==0x90){offAt[n]=performance.now();noteOff(n,'midi')}}}});
+ midiName=names[0]||'';if(midiName){if(input!='mic')input='midi'}else if(input=='midi')input='touch';
  $('ms').textContent=midiName?`Connected: ${names.join(', ')}. Press a key to test it.`:'Ready, but no keyboard found yet. Turn it on and plug it in; it will appear here by itself.';chips()}
 async function midi(quiet){if(!navigator.requestMIDIAccess){$('ms').textContent='This browser can\'t talk to a USB keyboard. Open the app in Chrome or Edge on a computer, or Chrome on Android, or use the microphone.';return}
  if(!quiet)$('ms').textContent='Waiting for your browser\'s permission…';
- try{access=await navigator.requestMIDIAccess();access.onstatechange=hook;hook()}catch(e){if(!quiet)$('ms').textContent=self!=top?'USB is blocked on this hosted page. Open the downloaded copy of the app in Chrome or Edge for USB, or use the microphone here.':'Permission was refused. Click the icon beside the web address, allow MIDI devices, then try again.'}}
+ try{if(!access)access=await navigator.requestMIDIAccess();access.onstatechange=hook;hook()}catch(e){if(!quiet)$('ms').textContent=self!=top?'USB is blocked on this hosted page. Open the downloaded copy of the app in Chrome or Edge for USB, or use the microphone here.':'Permission was refused. Click the icon beside the web address, allow MIDI devices, then try again.'}}
 
 /* ---------- microphone ---------- */
 let mic;function stopMic(){if(!mic)return;mic.s.getTracks().forEach(t=>t.stop());clearInterval(mic.id);mic=null;if(input=='mic')input=midiName?'midi':'touch';$('bi').textContent='Use the microphone';$('is').textContent='';chips()}
 async function startMic(){if(mic)return stopMic();try{const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}),a=audio(),n=a.createMediaStreamSource(s),A=a.createAnalyser(),F=a.createAnalyser();A.fftSize=4096;F.fftSize=16384;F.smoothingTimeConstant=0;n.connect(A);n.connect(F);
-  const buf=new Float32Array(4096),half=new Float32Array(2048),fd=new Float32Array(8192);let last=null,run=0,fired=null,floor=0,hitAt=0,chordAt=0;
+  const buf=new Float32Array(4096),half=new Float32Array(2048),fd=new Float32Array(8192);let last=null,run=0,fired=null,lastFire=[0,0],floor=0,hitAt=0,chordAt=0;
   const id=setInterval(()=>{if(P?.demo){fired=null;return}A.getFloatTimeDomainData(buf);let e=0;for(let i=3072;i<4096;i++)e+=buf[i]*buf[i];e=Math.sqrt(e/1024);const onset=e>floor*1.6+.004&&performance.now()-hitAt>200;floor=onset?e:performance.now()-hitAt<200?Math.max(e,floor):e<floor?e*.5+floor*.5:floor*.9+e*.1;if(onset){run=-2;if(fired!=null){noteOff(fired,'mic');fired=null}}
    const ex=expected();if(ex.length>1&&e>.006&&performance.now()-chordAt>450){F.getFloatFrequencyData(fd);const hz=a.sampleRate/16384;let mx=-200;for(let i=8;i<2000;i++)mx=Math.max(mx,fd[i]);
     const has=m=>{const k=m2f(m)/hz,w=Math.max(1,Math.round(k*.02));let v=-200;for(let i=Math.round(k)-w;i<=Math.round(k)+w;i++)v=Math.max(v,fd[i]);const side=Math.max(4,Math.round(k*.045));return v>mx-34&&v>fd[Math.round(k)-side]+5&&v>fd[Math.round(k)+side]+5};
     if(ex.every(x=>has(x.m))&&floor>0){chordAt=performance.now();ex.forEach(x=>{noteOn(x.m-S.shift,'mic');setTimeout(()=>noteOff(x.m-S.shift,'mic'),250)});last=null;run=0}return}
    if(performance.now()-chordAt<450)return;
    for(let i=0;i<2048;i++)half[i]=(buf[2*i]+buf[2*i+1])/2;const p=pitch(half,a.sampleRate/2);if(!p){run=0;if(fired!=null&&e<.005){noteOff(fired,'mic');fired=null}return}
-   const m=f2m(p.f);if(m==last)run++;else{last=m;run=1}if(run>=3&&fired!=m){hitAt=performance.now();floor=Math.max(floor,e);if(fired!=null)noteOff(fired,'mic');fired=m;noteOn(m,'mic')}},25);
+   const m=f2m(p.f);if(m==last)run++;else{last=m;run=1}const wrong=ex.length&&!ex.some(x=>x.m-S.shift==m);if(run>=(wrong?7:3)&&fired!=m){if(m==lastFire[0]&&performance.now()-lastFire[1]<220){fired=m;return}lastFire=[m,performance.now()];hitAt=performance.now();floor=Math.max(floor,e);if(fired!=null)noteOff(fired,'mic');fired=m;noteOn(m,'mic')}},25);
   mic={s,id};input='mic';$('bi').textContent='Stop listening';$('is').textContent='Listening now. Play one note at a time to test it.';chips()}
  catch(e){$('is').textContent=e.name=='NotFoundError'?'No microphone found on this device.':'The microphone isn\'t available here. Allow it in your browser, or open the app in a full browser window.'}}
 let cal=false;function calibrate(m){if(m%12){$('cals').textContent=`That was ${nm(m)}. Look for the white key just left of a pair of black keys.`;return}cal=false;S.shift=60-m;save();$('cals').textContent=S.shift?`Got it. Your piano was ${plural(Math.abs(S.shift/12),'octave')} off and the app has adjusted.`:'Perfect, that is middle C.'}
